@@ -1,0 +1,235 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Team Model
+model Team {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  shortCode String   @unique
+  country   String
+  logo      String?
+  iccRanking Int?
+  records    String? // JSON string with team records
+  yearlySchedule String? // JSON string with scheduled matches per year
+  previousMatches String? // JSON string with recent matches
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  squads        Squad[]
+  matchesHome   Match[]     @relation("home")
+  matchesAway   Match[]     @relation("away")
+  battingStats  BattingStat[]
+  bowlingStats  BowlingStat[]
+}
+
+// Squad Model
+model Squad {
+  id        String   @id @default(cuid())
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  matchId   String?
+  match     Match?   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  players   String // JSON string of player names
+  captainId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([teamId, matchId])
+}
+
+// Match Model
+model Match {
+  id          String      @id @default(cuid())
+  title       String
+  series      String
+  format      String // Test, ODI, T20, etc
+  status      String // scheduled, live, completed
+  venue       String
+  city        String
+  country     String
+  startTime   DateTime
+  endTime     DateTime?
+  
+  homeTeamId  String
+  homeTeam    Team        @relation("home", fields: [homeTeamId], references: [id])
+  awayTeamId  String
+  awayTeam    Team        @relation("away", fields: [awayTeamId], references: [id])
+
+  tossInfo    String? // Who won toss and elected to bat/field
+  manOfTheMatch String?
+  result      String? // winner details
+  resultMargin String? // e.g., "by 5 wickets" or "by 50 runs"
+  
+  commentary  Commentary[]
+  squads      Squad[]
+  liveScore   LiveScore[]
+  scorecard   Scorecard?
+  battingStats BattingStat[]
+  bowlingStats BowlingStat[]
+  
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+// Live Score Model (Current match state)
+model LiveScore {
+  id           String   @id @default(cuid())
+  matchId      String   @unique
+  match        Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  
+  homeTeamScore    Int
+  homeTeamWickets  Int
+  homeTeamOvers    Float
+  
+  awayTeamScore    Int
+  awayTeamWickets  Int
+  awayTeamOvers    Float
+  
+  currentBattingTeamId String?
+  currentRun         Int @default(0)
+  targetRuns         Int?
+  requiredRunRate    Float?
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// Scorecard Model
+model Scorecard {
+  id        String   @id @default(cuid())
+  matchId   String   @unique
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  // Innings for this scorecard are stored in the Innings model and linked
+  // by `scorecardId`. Query Innings by `scorecardId` to get both innings.
+  innings   Innings[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Innings Model
+model Innings {
+  id              String   @id @default(cuid())
+  scorecardId     String
+  scorecard       Scorecard @relation(fields: [scorecardId], references: [id], onDelete: Cascade)
+  
+  teamId          String
+  runs            Int
+  wickets         Int
+  overs           Float
+  extras          Int @default(0)
+  
+  battingStats    BattingStat[]
+  bowlingStats    BowlingStat[]
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([scorecardId, teamId])
+}
+
+// Batting Statistics
+model BattingStat {
+  id        String   @id @default(cuid())
+  inningsId String?
+  innings   Innings? @relation(fields: [inningsId], references: [id], onDelete: SetNull)
+  
+  matchId   String
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id])
+  
+  playerName    String
+  runs          Int
+  balls         Int
+  fours         Int @default(0)
+  sixes         Int @default(0)
+  strikeRate    Float
+  dismissal     String? // bowled, caught, lbw, etc
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// Bowling Statistics
+model BowlingStat {
+  id        String   @id @default(cuid())
+  inningsId String?
+  innings   Innings? @relation(fields: [inningsId], references: [id], onDelete: SetNull)
+  
+  matchId   String
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id])
+  
+  playerName   String
+  overs        Float
+  runs         Int
+  wickets      Int
+  economy      Float
+  dotBalls     Int @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// Commentary Model
+model Commentary {
+  id        String   @id @default(cuid())
+  matchId   String
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  
+  overNumber    Int
+  ballNumber    Int
+  batsmanName   String
+  bowlerName    String
+  runs          Int
+  description   String
+  isWicket      Boolean @default(false)
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// Admin User Model
+model AdminUser {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      String @default("admin") // admin, editor
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Team Ranking (admin-managed, for stats/rankings display)
+model TeamRanking {
+  id        String   @id @default(cuid())
+  name      String   // Team name
+  rank      Int      // Position (ascending order)
+  matches   Int      @default(0)
+  format    String   // TEST, ODI, T20
+  points    Int      @default(0)
+  rating    Float    @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Player Ranking (admin-managed, for stats/rankings display)
+model PlayerRanking {
+  id                 String   @id @default(cuid())
+  rank               Int
+  team               String   // Team name/code
+  player             String   // Player name
+  type               String   // Batsman, Bowler, All-rounder
+  format             String   // TEST, ODI, T20
+  rating             Float    @default(0)
+  careerBestRating   Float?   // Career best rating
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
